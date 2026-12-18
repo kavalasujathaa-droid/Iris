@@ -74,10 +74,10 @@ def launch_desktop_app(*, port: int | None = None, headless: bool = False) -> in
 
     if headless:
         print(f"{__app_name__} ({__full_name__}) server running at http://127.0.0.1:{chosen_port}/")
-        uvicorn.run(asgi_app, host="127.0.0.1", port=chosen_port, log_level="warning")
+        uvicorn.run(asgi_app, host="127.0.0.1", port=chosen_port, log_level="warning", log_config=None)
         return 0
 
-    config = uvicorn.Config(asgi_app, host="127.0.0.1", port=chosen_port, log_level="error")
+    config = uvicorn.Config(asgi_app, host="127.0.0.1", port=chosen_port, log_level="error", log_config=None)
     server = uvicorn.Server(config)
     server_loop_holder: dict[str, asyncio.AbstractEventLoop] = {}
 

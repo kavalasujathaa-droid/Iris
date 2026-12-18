@@ -60,7 +60,8 @@ $AssetsSrc = Join-Path $RepoRoot "assets\iris"
     --hidden-import "iris.voice" `
     --hidden-import "iris.automation" `
     --hidden-import "iris.tray" `
-    "$RepoRoot\src\iris\__main__.py"
+    --hidden-import "freefall.redact" `
+    "$RepoRoot\scripts\iris_launcher.py"
 
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed with exit code $LASTEXITCODE"
