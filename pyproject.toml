@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "freefall"
 version = "0.3.0"
-description = "Open-source, model-agnostic voice-and-screen computer-use agent for macOS, with an experimental Windows CLI"
+description = "IRIS (Intelligent Responsive Interactive System) — Windows AI Desktop Assistant built on the Freefall open-source engine"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
-authors = [{ name = "Freefall contributors" }]
+authors = [{ name = "Kolusu Poorna Sai Rahul" }, { name = "Freefall contributors" }]
 classifiers = [
   "Operating System :: MacOS :: MacOS X",
   "Operating System :: Microsoft :: Windows",
@@ -75,6 +75,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# IRIS desktop assistant UI & natural multilingual female TTS
+desktop = ["edge-tts==7.4.2", "pywebview==6.2.1"]
 # Live microphone input. Not needed for --voice-file.
 voice = ["sounddevice==0.5.6"]
 # On-device speech-to-text (audio/local_speech.py), about 121 MB. Not in the
@@ -100,6 +102,7 @@ dev = ["pytest==9.2.0", "iniconfig==2.3.1", "packaging==26.4", "pluggy==1.7.0", 
        "coverage==7.18.0"]
 
 [project.scripts]
+iris = "iris.cli:main"
 freefall = "freefall.cli:main"
 
 [tool.setuptools.packages.find]

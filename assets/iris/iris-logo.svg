@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="IRIS Logo">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0C1C3A"/>
+      <stop offset="68%" stop-color="#050B18"/>
+      <stop offset="100%" stop-color="#02050B"/>
+    </radialGradient>
+    <radialGradient id="coreGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#B8FBFF"/>
+      <stop offset="28%" stop-color="#00E5FF"/>
+      <stop offset="65%" stop-color="#2979FF" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#2979FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cyanBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#00E5FF"/>
+      <stop offset="50%" stop-color="#1EA4FF"/>
+      <stop offset="100%" stop-color="#2962FF"/>
+    </linearGradient>
+    <linearGradient id="ringAccent" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#64FFDA" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#00E5FF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#2979FF" stop-opacity="0.95"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Squircle dark obsidian backdrop -->
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)" stroke="#142B52" stroke-width="4"/>
+
+  <!-- Outer subtle radar ring -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#163566" stroke-width="2.5" stroke-dasharray="10 10"/>
+
+  <!-- Primary electric arc segments -->
+  <g fill="none" stroke-linecap="round" filter="url(#glow)">
+    <path d="M 256 80 A 176 176 0 0 1 425 210" stroke="url(#cyanBlue)" stroke-width="10"/>
+    <path d="M 412 336 A 176 176 0 0 1 200 423" stroke="url(#ringAccent)" stroke-width="10"/>
+    <path d="M 110 355 A 176 176 0 0 1 130 132" stroke="#00E5FF" stroke-width="6" stroke-opacity="0.85"/>
+  </g>
+
+  <!-- Precision iris aperture blades (6 geometric chevrons) -->
+  <g fill="none" stroke="#00E5FF" stroke-width="3" stroke-opacity="0.62">
+    <path d="M256 126 L306 168 L286 218"/>
+    <path d="M368 191 L356 256 L306 264"/>
+    <path d="M368 321 L306 344 L276 302"/>
+    <path d="M256 386 L206 344 L226 294"/>
+    <path d="M144 321 L156 256 L206 248"/>
+    <path d="M144 191 L206 168 L236 210"/>
+  </g>
+
+  <!-- Mid data ring -->
+  <circle cx="256" cy="256" r="118" fill="none" stroke="#2979FF" stroke-width="3" stroke-opacity="0.75"/>
+  <circle cx="256" cy="256" r="96" fill="none" stroke="#00E5FF" stroke-width="2" stroke-dasharray="4 14" stroke-opacity="0.7"/>
+
+  <!-- Inner glowing iris field -->
+  <circle cx="256" cy="256" r="92" fill="url(#coreGlow)"/>
+
+  <!-- Precision optical core -->
+  <circle cx="256" cy="256" r="46" fill="#061226" stroke="#00E5FF" stroke-width="4" filter="url(#glow)"/>
+  <circle cx="256" cy="256" r="24" fill="#00E5FF" filter="url(#glow)"/>
+  <circle cx="256" cy="256" r="11" fill="#E8FDFF"/>
+
+  <!-- Cardinal sensor nodes -->
+  <g fill="#00E5FF">
+    <circle cx="256" cy="60" r="6"/>
+    <circle cx="452" cy="256" r="5"/>
+    <circle cx="256" cy="452" r="5"/>
+    <circle cx="60" cy="256" r="6"/>
+  </g>
+</svg>
