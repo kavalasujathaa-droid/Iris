@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IRIS — Intelligent Responsive Interactive System</title>
+  <link rel="icon" href="/favicon.ico" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- 1. STARTUP / LOADING SCREEN -->
+  <div id="splash-screen" class="splash">
+    <div class="splash-inner">
+      <canvas id="splash-core" width="240" height="240" aria-hidden="true"></canvas>
+      <h1 class="splash-title">I R I S</h1>
+      <p class="splash-subtitle">Intelligent Responsive Interactive System</p>
+      <div class="splash-checks" id="splash-checks">
+        <div class="check-row" data-check="backend"><span class="dot"></span>Connecting to IRIS local engine</div>
+        <div class="check-row" data-check="vault"><span class="dot"></span>Unlocking Windows credential vault</div>
+        <div class="check-row" data-check="audio"><span class="dot"></span>Initializing voice &amp; audio subsystem</div>
+        <div class="check-row" data-check="privacy"><span class="dot"></span>Enforcing privacy defaults (screen capture off)</div>
+      </div>
+      <div class="splash-credit">Maintained by Kolusu Poorna Sai Rahul &bull; v1.0.0</div>
+    </div>
+  </div>
+
+  <!-- MAIN DESKTOP SHELL -->
+  <div id="app-shell" class="shell hidden">
+    <!-- SIDEBAR NAVIGATION -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/assets/iris-logo.svg" alt="IRIS" class="brand-logo" />
+        <div class="brand-text">
+          <div class="brand-name">IRIS</div>
+          <div class="brand-ver">v1.0.0 &bull; Windows</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="main-nav">
+        <div class="nav-group">ASSISTANT</div>
+        <button class="nav-item active" data-view="chat"><span class="ico">◈</span><span>Conversation</span></button>
+        <button class="nav-item" data-view="listening"><span class="ico">◎</span><span>Voice Listening</span></button>
+        <button class="nav-item" data-view="processing"><span class="ico">⟡</span><span>AI Processing</span></button>
+        <button class="nav-item" data-view="speaking"><span class="ico">◉</span><span>AI Speaking</span></button>
+        <button class="nav-item" data-view="history"><span class="ico">☰</span><span>History</span></button>
+
+        <div class="nav-group">SYSTEM</div>
+        <button class="nav-item" data-view="providers"><span class="ico">✦</span><span>AI Providers</span></button>
+        <button class="nav-item" data-view="voice"><span class="ico">♪</span><span>Voice &amp; Audio</span></button>
+        <button class="nav-item" data-view="automation"><span class="ico">⌘</span><span>Automation</span></button>
+        <button class="nav-item" data-view="plugins"><span class="ico">◧</span><span>Plugins</span></button>
+        <button class="nav-item" data-view="privacy"><span class="ico">⛨</span><span>Privacy</span></button>
+
+        <div class="nav-group">UTILITY</div>
+        <button class="nav-item" data-view="diagnostics"><span class="ico">▤</span><span>Diagnostics</span></button>
+        <button class="nav-item" data-view="reminders"><span class="ico">◷</span><span>Reminders &amp; Notes</span></button>
+        <button class="nav-item" data-view="notifications"><span class="ico">◔</span><span>Notifications</span><span id="notif-badge" class="badge hidden">0</span></button>
+        <button class="nav-item" data-view="settings"><span class="ico">⚙</span><span>Settings</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="mini-status">
+          <span class="status-dot" id="sidebar-state-dot"></span>
+          <span id="sidebar-state-label">Idle</span>
+        </div>
+        <div class="mini-indicators">
+          <span id="ind-mic" class="pill off" title="Microphone status">MIC OFF</span>
+          <span id="ind-screen" class="pill off" title="Screen awareness status">SCR OFF</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTENT AREA -->
+    <div class="main">
+      <!-- TOP BAR -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="view-title">Conversation</h2>
+          <span class="state-chip" id="top-state-chip">IDLE &bull; Ready</span>
+        </div>
+        <div class="topbar-right">
+          <button id="btn-top-wake" class="chip-btn" title="Toggle 'Hey IRIS' wake word">Wake: Off</button>
+          <button id="btn-top-mute" class="chip-btn" title="Mute / Unmute microphone">Mic: On</button>
+          <button id="btn-new-chat" class="chip-btn accent" title="Start a new conversation">+ New Chat</button>
+          <button id="btn-emergency-stop" class="danger-btn" title="Emergency Stop (Ctrl+Shift+Alt+S)">■ STOP</button>
+        </div>
+      </header>
+
+      <!-- VIEWS CONTAINER -->
+      <main class="views" id="views">
+
+        <!-- 2. MAIN AI CONVERSATION SCREEN -->
+        <section id="view-chat" class="view active">
+          <div class="chat-layout">
+            <div class="chat-column">
+              <div id="chat-messages" class="chat-messages"></div>
+              <div class="quick-chips">
+                <button class="qchip" data-cmd="Check battery status">Battery Status</button>
+                <button class="qchip" data-cmd="Check CPU and RAM usage">System Load</button>
+                <button class="qchip" data-cmd="Open YouTube">Open YouTube</button>
+                <button class="qchip" data-cmd="Open Notepad">Open Notepad</button>
+                <button class="qchip" data-cmd="Open WhatsApp">Open WhatsApp</button>
+              </div>
+              <form id="chat-form" class="composer">
+                <button type="button" id="btn-mic-ptt" class="icon-btn" title="Speak command (Alt+Shift+I)">
+                  <span class="mic-glyph">◎</span>
+                </button>
+                <input id="chat-input" type="text" autocomplete="off" placeholder="Ask IRIS anything or say 'Hey IRIS'..." />
+                <button type="submit" id="btn-send" class="primary-btn">Send</button>
+              </form>
+            </div>
+            <aside class="core-dock">
+              <canvas id="main-core" width="260" height="260" aria-label="IRIS Core State Visualizer"></canvas>
+              <div class="core-state-name" id="core-state-name">IDLE</div>
+              <div class="core-status-text" id="core-status-text">Ready for your command</div>
+              <div class="wave-bars" id="dock-wave"></div>
+              <div class="dock-meta">
+                <div class="meta-row"><span>Provider</span><strong id="dock-provider">Gemini</strong></div>
+                <div class="meta-row"><span>Model</span><strong id="dock-model">gemini-2.5-flash</strong></div>
+                <div class="meta-row"><span>Language</span><strong id="dock-lang">Auto</strong></div>
+                <div class="meta-row"><span>Privacy</span><strong class="ok-text">Screen Off</strong></div>
+              </div>
+              <div class="dock-actions">
+                <button id="btn-dock-listen" class="secondary-btn">Listen</button>
+                <button id="btn-dock-interrupt" class="secondary-btn">Interrupt</button>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- 3. VOICE LISTENING INTERFACE -->
+        <section id="view-listening" class="view">
+          <div class="center-stage">
+            <canvas id="listen-core" width="320" height="320"></canvas>
+            <div class="stage-label" id="listen-state-label">VOICE READY</div>
+            <p class="stage-transcript" id="listen-transcript">Press Start Listening or say "Hey IRIS" to begin hands-free input.</p>
+            <div class="stage-wave-container"><canvas id="listen-waveform" width="600" height="80"></canvas></div>
+            <div class="stage-controls">
+              <button id="btn-listen-start" class="primary-btn lg">Start Listening</button>
+              <button id="btn-listen-stop" class="secondary-btn lg">Stop</button>
+              <button id="btn-listen-wake-toggle" class="secondary-btn lg">Enable Wake Word</button>
+            </div>
+            <div class="stage-hint">Supports English, Telugu (తెలుగు), Hindi (हिन्दी), and natural code-switching.</div>
+          </div>
+        </section>
+
+        <!-- 4. AI PROCESSING INTERFACE -->
+        <section id="view-processing" class="view">
+          <div class="center-stage">
+            <canvas id="proc-core" width="260" height="260"></canvas>
+            <div class="stage-label">EXECUTION PIPELINE</div>
+            <div class="pipeline-grid" id="pipeline-steps">
+              <div class="pipe-step" data-step="intent"><span class="pipe-num">1</span><strong>Intent Detection</strong><small>Waiting for command</small></div>
+              <div class="pipe-step" data-step="safety"><span class="pipe-num">2</span><strong>Capability &amp; Safety</strong><small>Permission &amp; risk gate</small></div>
+              <div class="pipe-step" data-step="execute"><span class="pipe-num">3</span><strong>Action Execution</strong><small>Gemini tool / Windows API</small></div>
+              <div class="pipe-step" data-step="verify"><span class="pipe-num">4</span><strong>Result Verification</strong><small>PID &amp; state confirmed</small></div>
+              <div class="pipe-step" data-step="respond"><span class="pipe-num">5</span><strong>Natural Response</strong><small>Streamed text &amp; female TTS</small></div>
+            </div>
+            <div class="card full-w">
+              <h3>Recent Verified Actions</h3>
+              <div id="proc-recent-actions" class="list-box"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. AI SPEAKING & RESPONSE INTERFACE -->
+        <section id="view-speaking" class="view">
+          <div class="center-stage">
+            <canvas id="speak-core" width="280" height="280"></canvas>
+            <div class="stage-label" id="speak-state-label">VOICE RESPONSE</div>
+            <div class="speak-card" id="speak-last-text">No active speech yet. Send a message or test the natural female voice.</div>
+            <div class="stage-controls">
+              <button id="btn-speak-greet" class="primary-btn lg">Play Startup Greeting</button>
+              <button id="btn-speak-replay" class="secondary-btn lg">Replay Last Reply</button>
+              <button id="btn-speak-interrupt" class="danger-btn lg">Interrupt Speech</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. CONVERSATION HISTORY -->
+        <section id="view-history" class="view">
+          <div class="toolbar">
+            <input id="history-search" type="search" placeholder="Search conversations..." />
+            <button id="btn-history-new" class="primary-btn">New Conversation</button>
+            <button id="btn-history-export" class="secondary-btn">Export Active JSON</button>
+          </div>
+          <div id="history-list" class="card-grid cols-2"></div>
+        </section>
+
+        <!-- 7. AI PROVIDER CONFIGURATION -->
+        <section id="view-providers" class="view">
+          <div class="card hero-card">
+            <div class="card-head">
+              <div>
+                <h3>Google Gemini AI <span class="tag preferred">PREFERRED</span></h3>
+                <p class="muted">Keys are encrypted locally with Windows DPAPI and never logged or committed.</p>
+              </div>
+              <span id="gemini-key-badge" class="status-badge off">Not Configured</span>
+            </div>
+            <div class="form-grid">
+              <label>Google AI Studio API Key
+                <div class="input-row">
+                  <input id="input-gemini-key" type="password" placeholder="Paste AIza... key (stored securely in Windows DPAPI vault)" />
+                  <button id="btn-save-gemini-key" class="primary-btn">Save Key</button>
+                  <button id="btn-validate-gemini" class="secondary-btn">Validate</button>
+                  <button id="btn-delete-gemini-key" class="ghost-btn">Remove</button>
+                </div>
+              </label>
+              <div id="gemini-diag-msg" class="diag-inline muted">Enter your key from Google AI Studio to enable streaming chat and tool calling.</div>
+              <label>Model Selection
+                <select id="sel-gemini-model"></select>
+              </label>
+              <label>Assistant Personality
+                <select id="sel-personality"></select>
+              </label>
+              <label>Temperature (<span id="lbl-temp">0.4</span>)
+                <input id="range-temp" type="range" min="0" max="1.5" step="0.1" value="0.4" />
+              </label>
+              <label>Max Output Tokens
+                <input id="input-max-tokens" type="number" min="128" max="8192" step="128" value="1024" />
+              </label>
+            </div>
+            <div class="toggle-row">
+              <label class="switch"><input type="checkbox" id="chk-gemini-stream" checked /><span>Enable Streaming Responses</span></label>
+              <label class="switch"><input type="checkbox" id="chk-gemini-tools" checked /><span>Enable Verified Tool / Function Calling</span></label>
+            </div>
+            <label class="block-label">Custom System Instructions (Optional)
+              <textarea id="txt-custom-prompt" rows="3" placeholder="Add custom preferences for how IRIS should respond..."></textarea>
+            </label>
+            <div class="actions-row">
+              <button id="btn-save-provider-prefs" class="primary-btn">Save AI Preferences</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Optional Upstream Providers</h3>
+            <p class="muted">IRIS preserves optional Freefall provider adapters (OpenAI, Anthropic, OpenRouter, DeepSeek) without requiring Ollama or local LLM downloads.</p>
+            <div id="optional-vault-list" class="kv-grid"></div>
+          </div>
+        </section>
+
+        <!-- 8. VOICE & MICROPHONE SETTINGS -->
+        <section id="view-voice" class="view">
+          <div class="card-grid cols-2">
+            <div class="card">
+              <h3>Audio Devices &amp; Input</h3>
+              <div class="form-stack">
+                <label>Microphone Input
+                  <select id="sel-mic-device"><option value="">System Default</option></select>
+                </label>
+                <label>Audio Output
+                  <select id="sel-out-device"><option value="">System Default</option></select>
+                </label>
+                <label>VAD Sensitivity (<span id="lbl-vad">0.018</span>)
+                  <input id="range-vad" type="range" min="0.005" max="0.1" step="0.001" value="0.018" />
+                </label>
+                <label class="switch"><input type="checkbox" id="chk-noise-gate" checked /><span>Adaptive Noise Gate</span></label>
+                <label class="switch"><input type="checkbox" id="chk-mic-muted" /><span>Mute Microphone</span></label>
+                <button id="btn-refresh-audio" class="secondary-btn">Refresh Audio Devices</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Wake Word, Language &amp; Female TTS</h3>
+              <div class="form-stack">
+                <label class="switch"><input type="checkbox" id="chk-wake-word" /><span>Enable Background Wake Word ("Hey IRIS") — requires consent</span></label>
+                <label class="switch"><input type="checkbox" id="chk-continuous" checked /><span>Continuous Conversation Mode</span></label>
+                <label class="switch"><input type="checkbox" id="chk-interrupt" checked /><span>Voice Interruption During AI Replies</span></label>
+                <label class="switch"><input type="checkbox" id="chk-tts-enabled" checked /><span>Enable Natural Female Text-to-Speech</span></label>
+                <label>Language Preference
+                  <select id="sel-language">
+                    <option value="auto">Auto Detect (English / Telugu / Hindi)</option>
+                    <option value="en-IN">English (India)</option>
+                    <option value="en-US">English (US)</option>
+                    <option value="te-IN">Telugu (తెలుగు)</option>
+                    <option value="hi-IN">Hindi (हिन्दी)</option>
+                  </select>
+                </label>
+                <label>Female Voice
+                  <select id="sel-tts-voice"></select>
+                </label>
+                <div class="actions-row">
+                  <button id="btn-save-voice" class="primary-btn">Save Voice Settings</button>
+                  <button id="btn-test-voice" class="secondary-btn">Test Voice</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. WINDOWS AUTOMATION -->
+        <section id="view-automation" class="view">
+          <div class="card-grid cols-2">
+            <div class="card">
+              <h3>Quick Launchers &amp; Web</h3>
+              <div class="btn-grid">
+                <button class="tile-btn" data-auto="open_application" data-arg='{"app_name":"notepad"}'>Notepad</button>
+                <button class="tile-btn" data-auto="open_application" data-arg='{"app_name":"calculator"}'>Calculator</button>
+                <button class="tile-btn" data-auto="open_application" data-arg='{"app_name":"explorer"}'>File Explorer</button>
+                <button class="tile-btn" data-auto="open_application" data-arg='{"app_name":"settings"}'>Settings</button>
+                <button class="tile-btn" data-auto="open_website" data-arg='{"target":"youtube"}'>YouTube</button>
+                <button class="tile-btn" data-auto="open_application" data-arg='{"app_name":"whatsapp"}'>WhatsApp</button>
+              </div>
+              <div class="input-row mt">
+                <input id="auto-search-input" type="text" placeholder="Search web or YouTube..." />
+                <button id="btn-auto-web-search" class="secondary-btn">Google</button>
+                <button id="btn-auto-yt-search" class="secondary-btn">YouTube</button>
+              </div>
+              <div class="input-row mt">
+                <input id="auto-file-input" type="text" placeholder="Search files in Desktop/Documents/Downloads..." />
+                <button id="btn-auto-file-search" class="secondary-btn">Find Files</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Volume, Brightness &amp; Media</h3>
+              <div class="form-stack">
+                <label>Volume Control
+                  <div class="input-row">
+                    <button class="secondary-btn" data-auto="set_volume" data-arg='{"action":"down","level":10}'>Vol -</button>
+                    <button class="secondary-btn" data-auto="set_volume" data-arg='{"action":"mute"}'>Mute</button>
+                    <button class="secondary-btn" data-auto="set_volume" data-arg='{"action":"up","level":10}'>Vol +</button>
+                  </div>
+                </label>
+                <label>Display Brightness (<span id="lbl-bright">70%</span>)
+                  <div class="input-row">
+                    <input id="range-bright" type="range" min="10" max="100" value="70" />
+                    <button id="btn-apply-bright" class="secondary-btn">Apply</button>
+                  </div>
+                </label>
+                <label>Media Playback
+                  <div class="input-row">
+                    <button class="secondary-btn" data-auto="media_control" data-arg='{"action":"previous"}'>Prev</button>
+                    <button class="primary-btn" data-auto="media_control" data-arg='{"action":"play_pause"}'>Play / Pause</button>
+                    <button class="secondary-btn" data-auto="media_control" data-arg='{"action":"next"}'>Next</button>
+                  </div>
+                </label>
+                <div id="auto-feedback" class="diag-inline muted">All actions are verified before reporting success.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Hardware &amp; Software Capability Matrix</h3>
+            <div id="capabilities-grid" class="cap-grid"></div>
+          </div>
+
+          <div class="card">
+            <h3>Verified Execution Log</h3>
+            <div id="auto-log" class="list-box"></div>
+          </div>
+        </section>
+
+        <!-- 10. PLUGIN MANAGEMENT -->
+        <section id="view-plugins" class="view">
+          <div class="toolbar">
+            <span class="muted">External plugins require explicit user approval before execution. Directory: <code id="plugins-dir-label">...</code></span>
+            <button id="btn-refresh-plugins" class="secondary-btn">Refresh</button>
+          </div>
+          <div id="plugins-list" class="card-grid cols-2"></div>
+        </section>
+
+        <!-- 11. PRIVACY & PERMISSIONS -->
+        <section id="view-privacy" class="view">
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <h3>Privacy &amp; Permission Controls</h3>
+                <p class="muted">Screen awareness is disabled by default. Sensitive actions require confirmation.</p>
+              </div>
+              <button id="btn-revoke-all" class="danger-btn">Revoke All Permissions</button>
+            </div>
+            <div id="permissions-list" class="perm-list"></div>
+          </div>
+          <div class="card">
+            <h3>Redacted Security &amp; Action Audit Log</h3>
+            <div id="audit-log" class="list-box mono"></div>
+          </div>
+        </section>
+
+        <!-- 12. SYSTEM DIAGNOSTICS -->
+        <section id="view-diagnostics" class="view">
+          <div class="toolbar">
+            <span class="muted">Real-time Windows telemetry tuned for low overhead on HP Victus 15.</span>
+            <button id="btn-refresh-diag" class="primary-btn">Refresh Diagnostics</button>
+          </div>
+          <div id="diag-metrics" class="card-grid cols-3"></div>
+          <div class="card">
+            <h3>System &amp; Security Health</h3>
+            <div id="diag-details" class="kv-grid"></div>
+          </div>
+        </section>
+
+        <!-- 13. REMINDERS & TASKS -->
+        <section id="view-reminders" class="view">
+          <div class="card-grid cols-2">
+            <div class="card">
+              <h3>Reminders &amp; Alarms</h3>
+              <form id="reminder-form" class="input-row">
+                <input id="rem-title" type="text" placeholder="Reminder text..." required />
+                <input id="rem-mins" type="number" min="1" max="10080" placeholder="Mins" style="max-width:86px" />
+                <button type="submit" class="primary-btn">Add</button>
+              </form>
+              <div id="reminders-list" class="list-box mt"></div>
+            </div>
+            <div class="card">
+              <h3>Notes &amp; To-Do List</h3>
+              <form id="note-form" class="input-row">
+                <input id="note-title" type="text" placeholder="Note or to-do item..." required />
+                <select id="note-kind" style="max-width:100px">
+                  <option value="todo">To-Do</option>
+                  <option value="note">Note</option>
+                </select>
+                <button type="submit" class="primary-btn">Save</button>
+              </form>
+              <div id="notes-list" class="list-box mt"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 14. NOTIFICATIONS -->
+        <section id="view-notifications" class="view">
+          <div class="toolbar">
+            <div>
+              <button id="btn-notif-test" class="primary-btn">Test Windows Toast</button>
+              <button id="btn-notif-read" class="secondary-btn">Mark All Read</button>
+            </div>
+            <button id="btn-notif-clear" class="ghost-btn">Clear All</button>
+          </div>
+          <div id="notifications-list" class="list-box"></div>
+        </section>
+
+        <!-- 15. APPLICATION SETTINGS -->
+        <section id="view-settings" class="view">
+          <div class="card-grid cols-2">
+            <div class="card">
+              <h3>Desktop &amp; Startup</h3>
+              <div class="form-stack">
+                <label class="switch"><input type="checkbox" id="chk-min-tray" checked /><span>Minimize to System Tray on Close</span></label>
+                <label class="switch"><input type="checkbox" id="chk-win-startup" /><span>Start IRIS with Windows</span></label>
+                <label class="switch"><input type="checkbox" id="chk-greeting" checked /><span>Speak Startup Greeting</span></label>
+                <label>Startup Greeting Text
+                  <input id="input-greeting" type="text" value="Hello Devil, how are you?" />
+                </label>
+                <label class="switch"><input type="checkbox" id="chk-low-power" checked /><span>HP Victus 15 Low-Power Mode (lighter visuals)</span></label>
+                <label class="switch"><input type="checkbox" id="chk-reduced-motion" /><span>Reduced Motion</span></label>
+                <button id="btn-save-app-settings" class="primary-btn">Save App Settings</button>
+              </div>
+            </div>
+
+            <div class="card">
+              <h3>Global Shortcuts &amp; About IRIS</h3>
+              <div class="kv-grid">
+                <div><span>Show / Focus IRIS</span><code>Alt + I</code></div>
+                <div><span>Voice Push-to-Talk</span><code>Alt + Shift + I</code></div>
+                <div><span>Emergency Stop</span><code>Ctrl + Shift + Alt + S</code></div>
+                <div><span>Version</span><code id="about-version">1.0.0</code></div>
+                <div><span>Maintainer</span><code>Kolusu Poorna Sai Rahul</code></div>
+                <div><span>GitHub</span><code>kavalasujathaa-droid/IRIS</code></div>
+                <div><span>Data Folder</span><code id="about-datadir">...</code></div>
+                <div><span>Upstream Foundation</span><code>walidboulanouar/freefall (MIT)</code></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- SENSITIVE ACTION CONFIRMATION MODAL -->
+  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-badge">CONFIRMATION REQUIRED</div>
+      <h3 id="confirm-title">Approve Sensitive Action?</h3>
+      <p id="confirm-summary" class="muted"></p>
+      <div class="modal-actions">
+        <button id="btn-confirm-deny" class="secondary-btn">Deny</button>
+        <button id="btn-confirm-approve" class="danger-btn">Approve Action</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <audio id="iris-audio-player" hidden></audio>
+
+  <script src="/static/core.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
