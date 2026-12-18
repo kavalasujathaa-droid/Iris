@@ -140,7 +140,7 @@
               <button id="btn-listen-stop" class="secondary-btn lg">Stop</button>
               <button id="btn-listen-wake-toggle" class="secondary-btn lg">Enable Wake Word</button>
             </div>
-            <div class="stage-hint">Supports English, Telugu (తెలుగు), Hindi (हिन्दी), and natural code-switching.</div>
+            <div class="stage-hint" id="voice-engine-hint">Native Python mic + offline Vosk wake word ("Hey IRIS") + Gemini/Vosk EN/TE/HI STT.</div>
           </div>
         </section>
 
@@ -285,6 +285,11 @@
                 </div>
               </div>
             </div>
+          </div>
+          <div class="card">
+            <h3>Offline Speech Recognition &amp; Wake-Word Models (Vosk)</h3>
+            <p class="muted">Native Python audio capture replaces browser Web Speech API (zero network recognition errors). English (India) runs offline "Hey IRIS" wake word; Hindi &amp; Telugu are optional offline packs. With a Gemini key configured, Gemini audio STT also transcribes EN/TE/HI code-switching automatically.</p>
+            <div id="vosk-models-list" class="list-box mt"></div>
           </div>
         </section>
 

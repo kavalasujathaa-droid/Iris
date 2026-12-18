@@ -32,13 +32,12 @@
   const appState = {
     boot: null,
     settings: {},
+    voiceStatus: { mic_running: false, wake_word_active: false, muted: false, mode: "idle" },
     activeConvId: null,
     streamingEls: {},
     lastReplyText: "",
     lastAudio: null,
     ws: null,
-    recognition: null,
-    listeningActive: false,
     confirmId: null,
     audioLevel: 0,
   };
@@ -105,7 +104,7 @@
     if (view === "diagnostics") loadDiagnostics();
     if (view === "reminders") { loadReminders(); loadNotes(); }
     if (view === "notifications") loadNotifications();
-    if (view === "voice") loadAudioDevices();
+    if (view === "voice") { loadAudioDevices(); loadVoskModels(); }
     if (view === "processing") loadAutoLog();
   }
 
@@ -136,11 +135,13 @@
     });
   }
 
-  function updateWaveform(level) {
+  function updateWaveform(level, bins) {
     appState.audioLevel = level;
     IRISCore.setLevel(level);
+    const hasBins = Array.isArray(bins) && bins.length > 0;
     waveBars.forEach((bar, i) => {
-      const h = 5 + Math.round(level * 22 * (0.4 + 0.6 * Math.abs(Math.sin(Date.now() * 0.012 + i * 0.7))));
+      const sample = hasBins ? bins[Math.floor((i / waveBars.length) * bins.length)] : level;
+      const h = 4 + Math.round(Math.max(0, Math.min(1, sample)) * 22);
       bar.style.height = `${h}px`;
     });
     const cvs = $("listen-waveform");
@@ -148,15 +149,57 @@
       const ctx = cvs.getContext("2d");
       const w = cvs.width, h = cvs.height;
       ctx.clearRect(0, 0, w, h);
-      const count = 48;
+      const count = hasBins ? bins.length : 24;
       const bw = w / count;
       for (let i = 0; i < count; i++) {
-        const mag = Math.max(0.06, level * Math.abs(Math.sin(Date.now() * 0.01 + i * 0.45)));
-        const bh = mag * (h - 14);
+        const mag = Math.max(0.05, hasBins ? bins[i] : level);
+        const bh = Math.min(h - 10, mag * (h - 12));
         ctx.fillStyle = i % 2 === 0 ? "#00E5FF" : "#2979FF";
-        ctx.fillRect(i * bw + 2, (h - bh) / 2, bw - 4, bh);
+        ctx.fillRect(i * bw + 3, (h - bh) / 2, Math.max(2, bw - 6), bh);
       }
     }
+  }
+
+  function applyVoiceStatus(vs) {
+    if (!vs) return;
+    appState.voiceStatus = vs;
+    const micPill = $("ind-mic");
+    if (vs.muted) {
+      micPill.className = "pill off";
+      micPill.textContent = "MIC MUTED";
+    } else if (vs.recovering) {
+      micPill.className = "pill warn";
+      micPill.textContent = "MIC RETRY";
+    } else if (vs.mic_running && vs.mode === "capture_command") {
+      micPill.className = "pill on";
+      micPill.textContent = "LISTENING";
+    } else if (vs.wake_word_active && vs.mic_running) {
+      micPill.className = "pill on";
+      micPill.textContent = "WAKE LIVE";
+    } else if (vs.mic_running) {
+      micPill.className = "pill on";
+      micPill.textContent = "MIC LIVE";
+    } else {
+      micPill.className = "pill off";
+      micPill.textContent = "MIC OFF";
+    }
+
+    $("btn-mic-ptt").classList.toggle("active", Boolean(vs.mic_running && vs.mode === "capture_command"));
+    $("btn-top-wake").textContent = `Wake: ${vs.wake_word_active ? "Live" : "Off"}`;
+    $("btn-top-wake").classList.toggle("active", Boolean(vs.wake_word_active));
+    $("btn-top-mute").textContent = `Mic: ${vs.muted ? "Muted" : "On"}`;
+    $("btn-top-mute").classList.toggle("active", Boolean(vs.muted));
+    $("btn-listen-wake-toggle").textContent = vs.wake_word_active ? "Disable Wake Word" : "Enable Wake Word";
+
+    const hint = $("voice-engine-hint");
+    if (hint) {
+      if (vs.error) {
+        hint.textContent = `Voice service notice: ${vs.error}`;
+      } else {
+        hint.textContent = `Engine: ${vs.wake_engine || "offline"} • STT: ${vs.stt_backend || "none"} • Mic: ${vs.device || "default"} (${vs.mode || "idle"})`;
+      }
+    }
+    if (Array.isArray(vs.models)) renderVoskModels(vs.models);
   }
 
   // ------------------------------------------------------------- Audio TTS
@@ -198,7 +241,20 @@
           applyState(ev.state, ev.status_text);
           break;
         case "audio_level":
-          updateWaveform(ev.level);
+          updateWaveform(ev.level, ev.bins);
+          break;
+        case "voice_status":
+          applyVoiceStatus(ev);
+          break;
+        case "wake_detected":
+          $("listen-transcript").textContent = ev.trailing ? `Hey IRIS → ${ev.trailing}` : "Hey IRIS detected — listening for your command...";
+          toast("Wake Word Detected", ev.trailing ? `Command: ${ev.trailing}` : "Listening for your command...");
+          break;
+        case "transcript":
+          $("listen-transcript").textContent = ev.text || "";
+          break;
+        case "voice_notice":
+          if (ev.message) toast("Voice Engine", ev.message);
           break;
         case "message":
           if (!appState.activeConvId || ev.conversation_id === appState.activeConvId) {
@@ -262,7 +318,7 @@
           break;
         case "trigger_listen":
           switchView("listening");
-          startSpeechRecognition(true);
+          startNativeListen();
           break;
       }
     };
@@ -358,111 +414,60 @@
   $("btn-new-chat").addEventListener("click", startNewConversation);
   $("btn-history-new").addEventListener("click", startNewConversation);
 
-  // -------------------------------------- Multilingual Speech & Wake Word
-  function getSpeechRecognition() {
-    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
-  }
-
-  function startSpeechRecognition(singleCommand = false) {
-    const SR = getSpeechRecognition();
-    if (!SR) {
-      toast("Speech Recognition", "Web Speech API is unavailable in this WebView; you can type commands or use push-to-talk.");
-      return;
-    }
-    if (appState.settings.mic_muted) {
-      toast("Microphone Muted", "Unmute microphone to start listening.");
-      return;
-    }
-    // Interrupt speaking if user wants to talk
+  // ------------------------------------ Native Python Voice & Wake Word
+  async function startNativeListen() {
     stopAudioPlayback();
-    api("/api/tts/stop", { method: "POST" });
-
-    if (appState.recognition) {
-      try { appState.recognition.stop(); } catch (_) {}
+    const res = await api("/api/voice/listen", { method: "POST", body: JSON.stringify({ action: "start" }) });
+    if (res.voice_status) applyVoiceStatus(res.voice_status);
+    if (!res.ok) {
+      toast("Voice Input", res.error || "Could not start microphone capture.");
+    } else {
+      $("listen-transcript").textContent = "Listening via native microphone... speak now.";
     }
-
-    const rec = new SR();
-    rec.continuous = !singleCommand && Boolean(appState.settings.wake_word_enabled || appState.settings.continuous_conversation);
-    rec.interimResults = true;
-    const lang = appState.settings.language;
-    rec.lang = lang && lang !== "auto" ? lang : "en-IN";
-
-    rec.onstart = () => {
-      appState.listeningActive = true;
-      $("btn-mic-ptt").classList.add("active");
-      $("ind-mic").className = "pill on";
-      $("ind-mic").textContent = "MIC LIVE";
-      applyState("listening", singleCommand ? "Listening for command..." : "Wake word 'Hey IRIS' active");
-    };
-
-    rec.onresult = (event) => {
-      let interim = "";
-      let finalTxt = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const res = event.results[i];
-        if (res.isFinal) finalTxt += res[0].transcript;
-        else interim += res[0].transcript;
-      }
-      if (interim) {
-        $("listen-transcript").textContent = interim;
-        updateWaveform(0.55);
-      }
-      if (finalTxt.trim()) {
-        const clean = finalTxt.trim();
-        $("listen-transcript").textContent = clean;
-        const wakeMode = !singleCommand && appState.settings.wake_word_enabled;
-        if (wakeMode) {
-          if (/\b(?:hey|hi|ok|okay|hello|a)\s+(?:iris|irish|eyris|airis|ires)\b/i.test(clean) || /(?:హే|హాయ్)\s*ఐరిస్/.test(clean) || /(?:हे|हाय)\s*आयरिस/.test(clean)) {
-            sendChat(clean, "voice");
-          }
-        } else {
-          sendChat(clean, "voice");
-          if (singleCommand) {
-            try { rec.stop(); } catch (_) {}
-          }
-        }
-      }
-    };
-
-    rec.onerror = (e) => {
-      if (e.error !== "no-speech" && e.error !== "aborted") {
-        toast("Voice Input", `Recognition error: ${e.error}`);
-      }
-    };
-
-    rec.onend = () => {
-      appState.listeningActive = false;
-      $("btn-mic-ptt").classList.remove("active");
-      if (!appState.settings.wake_word_enabled) {
-        $("ind-mic").className = "pill off";
-        $("ind-mic").textContent = appState.settings.mic_muted ? "MIC MUTED" : "MIC OFF";
-      }
-      if (appState.settings.wake_word_enabled && !appState.settings.mic_muted && !singleCommand) {
-        setTimeout(() => startSpeechRecognition(false), 600);
-      }
-    };
-
-    appState.recognition = rec;
-    try { rec.start(); } catch (_) {}
   }
 
-  function stopSpeechRecognition() {
-    appState.listeningActive = false;
-    if (appState.recognition) {
-      try { appState.recognition.stop(); } catch (_) {}
-    }
-    api("/api/mic", { method: "POST", body: JSON.stringify({ active: false }) });
-    $("btn-mic-ptt").classList.remove("active");
-    applyState("idle", "Ready");
+  async function stopNativeListen() {
+    const res = await api("/api/voice/listen", { method: "POST", body: JSON.stringify({ action: "stop" }) });
+    if (res.voice_status) applyVoiceStatus(res.voice_status);
+  }
+
+  async function loadVoskModels() {
+    const res = await api("/api/voice/models");
+    if (res.ok) renderVoskModels(res.models || []);
+  }
+
+  function renderVoskModels(models) {
+    const box = $("vosk-models-list");
+    if (!box) return;
+    box.innerHTML = "";
+    models.forEach((m) => {
+      const row = document.createElement("div");
+      row.className = "list-row";
+      row.innerHTML = `<span><strong>${esc(m.label)}</strong> <small class="muted">(${m.size_mb} MB • ${esc(m.lang)})</small></span>` +
+        (m.installed
+          ? `<span class="status-badge ok">${m.loaded ? "Loaded" : "Installed"}</span>`
+          : `<button class="secondary-btn" data-dl="${esc(m.key)}">Download</button>`);
+      const dl = row.querySelector("[data-dl]");
+      if (dl) {
+        dl.addEventListener("click", async () => {
+          dl.disabled = true;
+          dl.textContent = "Downloading...";
+          const r = await api("/api/voice/models/download", { method: "POST", body: JSON.stringify({ key: m.key }) });
+          if (r.ok) { toast("Model Ready", `${m.label} installed offline.`); renderVoskModels(r.models || []); }
+          else { toast("Download Failed", r.error || "Could not download model."); dl.disabled = false; dl.textContent = "Download"; }
+        });
+      }
+      box.appendChild(row);
+    });
   }
 
   $("btn-mic-ptt").addEventListener("click", () => {
-    if (appState.listeningActive) stopSpeechRecognition();
-    else startSpeechRecognition(true);
+    if (appState.voiceStatus.mode === "capture_command") stopNativeListen();
+    else startNativeListen();
   });
-  $("btn-dock-listen").addEventListener("click", () => startSpeechRecognition(true));
-  $("btn-listen-start").addEventListener("click", () => startSpeechRecognition(true));
-  $("btn-listen-stop").addEventListener("click", stopSpeechRecognition);
+  $("btn-dock-listen").addEventListener("click", startNativeListen);
+  $("btn-listen-start").addEventListener("click", startNativeListen);
+  $("btn-listen-stop").addEventListener("click", stopNativeListen);
   $("btn-dock-interrupt").addEventListener("click", async () => {
     stopAudioPlayback();
     await api("/api/tts/stop", { method: "POST" });
@@ -490,7 +495,6 @@
   // Emergency Stop
   $("btn-emergency-stop").addEventListener("click", async () => {
     stopAudioPlayback();
-    stopSpeechRecognition();
     await api("/api/stop", { method: "POST" });
     toast("Emergency Stop", "Cancelled active AI reply, audio, and pending actions.");
   });
@@ -499,17 +503,12 @@
   $("btn-top-mute").addEventListener("click", async () => {
     const next = !appState.settings.mic_muted;
     const res = await api("/api/settings", { method: "PATCH", body: JSON.stringify({ mic_muted: next }) });
-    if (res.ok) { appState.settings = res.settings; syncSettingsUI(); if (next) stopSpeechRecognition(); }
+    if (res.ok) { appState.settings = res.settings; syncSettingsUI(); if (res.voice_status) applyVoiceStatus(res.voice_status); }
   });
   $("btn-top-wake").addEventListener("click", async () => {
-    const next = !appState.settings.wake_word_enabled;
-    const res = await api("/api/settings", { method: "PATCH", body: JSON.stringify({ wake_word_enabled: next }) });
-    if (res.ok) {
-      appState.settings = res.settings;
-      syncSettingsUI();
-      if (next) startSpeechRecognition(false);
-      else stopSpeechRecognition();
-    }
+    const next = !appState.voiceStatus.wake_word_active;
+    const res = await api("/api/voice/listen", { method: "POST", body: JSON.stringify({ action: next ? "wake_on" : "wake_off" }) });
+    if (res.ok && res.voice_status) applyVoiceStatus(res.voice_status);
   });
   $("btn-listen-wake-toggle").addEventListener("click", () => $("btn-top-wake").click());
 
@@ -957,6 +956,7 @@
     await markCheck("vault", noSplash ? 0 : 180);
 
     renderPermissions(boot.permissions || {});
+    if (boot.voice_status) applyVoiceStatus(boot.voice_status);
     syncSettingsUI();
     await markCheck("audio", noSplash ? 0 : 160);
     await markCheck("privacy", noSplash ? 0 : 180);
@@ -976,9 +976,7 @@
     if (appState.settings.startup_greeting_enabled && appState.settings.tts_enabled) {
       speakText(appState.settings.startup_greeting_text || "Hello Devil, how are you?");
     }
-    if (appState.settings.wake_word_enabled && !appState.settings.mic_muted) {
-      startSpeechRecognition(false);
-    }
+    // Native Python wake-word service auto-starts on backend when enabled (no button click needed)
   }
 
   init();

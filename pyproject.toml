@@ -76,7 +76,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # IRIS desktop assistant UI & natural multilingual female TTS
-desktop = ["edge-tts==7.4.2", "pywebview==6.2.1"]
+desktop = ["edge-tts==7.4.2", "pywebview==6.2.1", "vosk==0.3.45"]
 # Live microphone input. Not needed for --voice-file.
 voice = ["sounddevice==0.5.6"]
 # On-device speech-to-text (audio/local_speech.py), about 121 MB. Not in the

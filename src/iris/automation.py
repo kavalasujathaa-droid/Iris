@@ -669,6 +669,15 @@ class AutomationEngine:
         """
         raw = text.strip()
         low = raw.lower()
+        # Normalize common offline-ASR spaced/clipped tokens (e.g. Vosk outputs)
+        low = re.sub(r"\bc\s+p\s+u\b", "cpu", low)
+        low = re.sub(r"\br\s+a\s+m\b", "ram", low)
+        low = re.sub(r"\bg\s+p\s+u\b", "gpu", low)
+        low = re.sub(r"\byou\s+tube\b", "youtube", low)
+        low = re.sub(r"\bwhats\s+app\b", "whatsapp", low)
+        low = re.sub(r"\bnote\s+pad\b", "notepad", low)
+        low = re.sub(r"\bpower\s+shell\b", "powershell", low)
+        low = re.sub(r"\bstats\b", "status", low)
 
         if m := re.fullmatch(r"(?:open|launch|start)\s+youtube(?:\s+(?:and\s+)?(?:search|play|for)\s+(.+))?", low):
             return await self.open_website("youtube", (m.group(1) or "").strip())

@@ -12,6 +12,7 @@ Uses Google AI Studio REST API directly over `httpx` (already pinned):
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import time
 from typing import Any, AsyncIterator, Awaitable, Callable
@@ -361,6 +362,69 @@ class GeminiClient:
 
         latency = round((time.perf_counter() - start) * 1000, 1)
         yield {"type": "done", "text": full_text.strip(), "model": clean_model, "latency_ms": latency}
+
+    async def transcribe_audio(
+        self,
+        wav_bytes: bytes,
+        *,
+        model: str = "gemini-2.5-flash",
+        language: str = "auto",
+    ) -> dict[str, Any]:
+        """Transcribe spoken audio (English, Telugu, Hindi, code-switching) via Gemini."""
+        if not wav_bytes:
+            return {"ok": False, "text": "", "error": "Empty audio"}
+        try:
+            key = self._api_key()
+        except GeminiError as exc:
+            return {"ok": False, "text": "", "error": str(exc)}
+
+        clean_model = model.removeprefix("models/").strip() or "gemini-2.5-flash"
+        lang_hint = {
+            "te-IN": "The speaker may speak Telugu (తెలుగు) or Telugu mixed with English. Write Telugu in Telugu script and English words naturally.",
+            "hi-IN": "The speaker may speak Hindi (हिन्दी) or Hindi mixed with English. Write Hindi in Devanagari script and English words naturally.",
+            "en-IN": "The speaker speaks Indian English (possibly mixing Telugu or Hindi words).",
+            "en-US": "The speaker speaks English.",
+        }.get(language, "Detect the language automatically among English, Telugu (తెలుగు), Hindi (हिन्दी), or mixed code-switching. Use the native script for Telugu/Hindi and Latin for English words.")
+
+        prompt = (
+            "Transcribe the user's speech exactly as spoken. Return ONLY the plain transcript "
+            "with no quotes, no preamble, no notes. If there is only silence or noise, return empty text. "
+            + lang_hint
+        )
+        payload = {
+            "contents": [{
+                "role": "user",
+                "parts": [
+                    {
+                        "inline_data": {
+                            "mime_type": "audio/wav",
+                            "data": base64.b64encode(wav_bytes).decode("ascii"),
+                        }
+                    },
+                    {"text": prompt},
+                ],
+            }],
+            "generationConfig": {"temperature": 0.0, "maxOutputTokens": 256},
+        }
+        url = f"{self.base_url}/models/{clean_model}:generateContent"
+        headers = {"x-goog-api-key": key, "content-type": "application/json"}
+        start = time.perf_counter()
+        try:
+            async with httpx.AsyncClient(timeout=18.0) as client:
+                resp = await client.post(url, headers=headers, json=payload)
+            latency = round((time.perf_counter() - start) * 1000, 1)
+            if resp.status_code >= 400:
+                return {"ok": False, "text": "", "error": self._extract_error_message(resp.status_code, resp.text), "latency_ms": latency}
+            data = resp.json()
+            text_parts: list[str] = []
+            for cand in data.get("candidates") or []:
+                for part in (cand.get("content") or {}).get("parts") or []:
+                    if part.get("text"):
+                        text_parts.append(str(part["text"]))
+            transcript = " ".join(" ".join(text_parts).split()).strip().strip('"')
+            return {"ok": bool(transcript), "text": transcript, "engine": f"gemini:{clean_model}", "latency_ms": latency}
+        except Exception as exc:
+            return {"ok": False, "text": "", "error": self._sanitize(str(exc))}
 
     def _extract_error_message(self, status_code: int, raw: str) -> str:
         try:

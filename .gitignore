@@ -20,3 +20,4 @@ dist/
 vault.dat
 release/
 clients/target/
+assets/iris/models/

@@ -116,23 +116,25 @@ def launch_desktop_app(*, port: int | None = None, headless: bool = False) -> in
         if new_muted:
             runtime.voice.stop_mic_monitor()
             runtime.permissions.mic_active = False
+        elif runtime.settings.data.wake_word_enabled:
+            st = runtime.voice.set_wake_word_enabled(True)
+            runtime.permissions.mic_active = bool(st["mic_running"])
         _dispatch_coro(runtime.broadcast({"type": "settings_updated", "settings": runtime.settings.data.to_dict()}))
+        _dispatch_coro(runtime.broadcast({"type": "voice_status", **runtime.voice.get_status()}))
 
     def _toggle_wake():
         new_wake = not runtime.settings.data.wake_word_enabled
         runtime.settings.update({"wake_word_enabled": new_wake})
         runtime.permissions.set("background_wake_word", new_wake)
-        if new_wake and not runtime.settings.data.mic_muted:
-            runtime.voice.start_mic_monitor()
-            runtime.permissions.mic_active = True
-        else:
-            runtime.voice.stop_mic_monitor()
-            runtime.permissions.mic_active = False
+        st = runtime.voice.set_wake_word_enabled(new_wake and not runtime.settings.data.mic_muted)
+        runtime.permissions.mic_active = bool(st["mic_running"])
         _dispatch_coro(runtime.broadcast({"type": "settings_updated", "settings": runtime.settings.data.to_dict()}))
+        _dispatch_coro(runtime.broadcast({"type": "voice_status", **st}))
 
     def _ptt_listen():
         _show_window()
-        _dispatch_coro(runtime.broadcast({"type": "trigger_listen"}))
+        runtime.voice.start_command_listen(timeout_s=12.0)
+        _dispatch_coro(runtime.broadcast({"type": "voice_status", **runtime.voice.get_status()}))
 
     def _emergency_stop():
         _dispatch_coro(runtime.emergency_stop())

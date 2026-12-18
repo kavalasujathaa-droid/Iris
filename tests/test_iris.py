@@ -114,11 +114,21 @@ def test_database_crud(tmp_path: Path):
 
 # ---------------------------------------------------------------------- Voice
 def test_voice_multilingual_wake_and_tts_selection():
+    from iris.stt import extract_wake_command, pcm16_to_wav_bytes
+
     assert match_wake_word("Hey IRIS open YouTube") == (True, "open YouTube")
     assert match_wake_word("hey iris") == (True, "")
     assert match_wake_word("హే ఐరిస్ యూట్యూబ్ తెరువు") == (True, "యూట్యూబ్ తెరువు")
     assert match_wake_word("हे आयरिस समय बताओ") == (True, "समय बताओ")
     assert match_wake_word("just a normal sentence")[0] is False
+
+    # Real offline Vosk phonetic/clipped edge cases
+    assert extract_wake_command("hey iris") == (True, "")
+    assert extract_wake_command("irish check battery stats") == (True, "check battery stats")
+    assert extract_wake_command("iris open youtube") == (True, "open youtube")
+    assert extract_wake_command("random talking here")[0] is False
+    wav = pcm16_to_wav_bytes(b"\x00\x00" * 160, 16000)
+    assert wav[:4] == b"RIFF" and b"WAVE" in wav[:16]
 
     assert detect_language("Hello how are you") == "en-IN"
     assert detect_language("నమస్కారం ఎలా ఉన్నారు") == "te-IN"
@@ -127,6 +137,31 @@ def test_voice_multilingual_wake_and_tts_selection():
     assert select_voice_for_language("नमस्ते", "en-IN-NeerjaNeural") == "hi-IN-SwaraNeural"
     assert select_voice_for_language("Hello", "sapi:Microsoft Zira Desktop") == "sapi:Microsoft Zira Desktop"
     assert VoiceEngine._strip_for_speech("Check `code` **bold** https://example.com") == "Check code bold link"
+
+
+def test_voice_asr_normalization_and_api(tmp_path: Path):
+    runtime = IrisRuntime(data_dir=tmp_path / "data", session_token="voice-tok-123456")
+    app = create_app(runtime)
+    with TestClient(app, base_url="http://127.0.0.1:8787") as client:
+        assert client.get("/api/voice/status").status_code == 401
+        client.get("/")
+        vs = client.get("/api/voice/status")
+        assert vs.status_code == 200
+        assert "wake_engine" in vs.json() and "models" in vs.json()
+        models = client.get("/api/voice/models")
+        assert models.status_code == 200
+        assert any(m["key"] == "en-in" for m in models.json()["models"])
+
+    # Verify spoken ASR tokens ("check c p u usage", "check battery stats") execute cleanly
+    db = IrisDatabase(tmp_path / "asr.sqlite")
+    try:
+        auto = AutomationEngine(db, PermissionManager(db))
+        r_cpu = asyncio.run(auto.quick_intent_match("check c p u usage"))
+        assert r_cpu is not None and r_cpu["ok"] is True
+        r_bat = asyncio.run(auto.quick_intent_match("check battery stats"))
+        assert r_bat is not None and r_bat["ok"] is True
+    finally:
+        db.close()
 
 
 # ---------------------------------------------------------------- Permissions
@@ -299,6 +334,8 @@ def test_server_auth_and_end_to_end_api(tmp_path: Path):
         with client.websocket_connect("/ws?token=test-token-123456") as ws:
             msg = json.loads(ws.receive_text())
             assert msg["type"] == "state"
+            vs_msg = json.loads(ws.receive_text())
+            assert vs_msg["type"] == "voice_status"
             ws.send_text(json.dumps({"type": "ping"}))
             pong = json.loads(ws.receive_text())
             assert pong["type"] == "pong"

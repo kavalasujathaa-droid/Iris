@@ -30,6 +30,12 @@ $IconPath = Join-Path $RepoRoot "assets\iris\iris.ico"
 $UiSrc = Join-Path $RepoRoot "src\iris\ui"
 $AssetsSrc = Join-Path $RepoRoot "assets\iris"
 
+$ModelSrc = Join-Path $RepoRoot "assets\iris\models\vosk-model-small-en-in-0.4"
+if (-not (Test-Path $ModelSrc)) {
+    Write-Host "Downloading offline Vosk EN-IN wake-word model..." -ForegroundColor Yellow
+    & $PythonExe "$RepoRoot\scripts\download_vosk_model.py" en-in
+}
+
 & $PythonExe -m PyInstaller `
     --noconfirm `
     --clean `
@@ -41,6 +47,7 @@ $AssetsSrc = Join-Path $RepoRoot "assets\iris"
     --workpath "$BuildDir" `
     --specpath "$BuildDir" `
     --paths "$RepoRoot\src" `
+    --collect-all "vosk" `
     --add-data "$UiSrc;iris/ui" `
     --add-data "$AssetsSrc;assets/iris" `
     --hidden-import "uvicorn.logging" `
@@ -50,6 +57,7 @@ $AssetsSrc = Join-Path $RepoRoot "assets\iris"
     --hidden-import "uvicorn.lifespan.on" `
     --hidden-import "edge_tts" `
     --hidden-import "sounddevice" `
+    --hidden-import "vosk" `
     --hidden-import "webview" `
     --hidden-import "win32gui" `
     --hidden-import "win32con" `
@@ -58,6 +66,7 @@ $AssetsSrc = Join-Path $RepoRoot "assets\iris"
     --hidden-import "iris.app" `
     --hidden-import "iris.gemini" `
     --hidden-import "iris.voice" `
+    --hidden-import "iris.stt" `
     --hidden-import "iris.automation" `
     --hidden-import "iris.tray" `
     --hidden-import "freefall.redact" `

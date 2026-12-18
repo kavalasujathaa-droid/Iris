@@ -90,7 +90,15 @@ class IrisRuntime:
         self.permissions = PermissionManager(self.db, broadcast=self.broadcast)
         self.automation = AutomationEngine(self.db, self.permissions)
         self.gemini = GeminiClient(self.vault)
-        self.voice = VoiceEngine(self.settings, on_event=self.broadcast)
+        self.voice = VoiceEngine(
+            self.settings,
+            on_event=self.broadcast,
+            data_dir=self.data_dir,
+            gemini_client=self.gemini,
+            on_command=self._handle_voice_command,
+        )
+        self.active_conv_id: str | None = None
+        self._speaking_timer: asyncio.Task | None = None
 
         self.clients: set[WebSocket] = set()
         self.state: str = "idle"
@@ -111,9 +119,16 @@ class IrisRuntime:
         self.voice.attach_loop(loop)
         self._bg_tasks.append(asyncio.create_task(self._reminder_loop()))
         self._bg_tasks.append(asyncio.create_task(self._telemetry_loop()))
-        if self.settings.data.wake_word_enabled and self.permissions.is_granted("microphone"):
-            self.voice.start_mic_monitor()
+        if self.settings.data.wake_word_enabled and self.permissions.is_granted("microphone") and not self.settings.data.mic_muted:
+            self.voice.set_wake_word_enabled(True)
             self.permissions.mic_active = True
+        await self.broadcast({"type": "voice_status", **self.voice.get_status()})
+
+    async def _handle_voice_command(self, text: str, source: str = "voice") -> None:
+        if not self.active_conv_id:
+            conv = self.db.create_conversation(text[:48] or "Voice Conversation")
+            self.active_conv_id = conv["id"]
+        await self.handle_user_message(self.active_conv_id, text, speak_reply=bool(self.settings.data.tts_enabled), source=source)
 
     async def shutdown(self) -> None:
         self.emergency_stop_sync()
@@ -229,10 +244,14 @@ class IrisRuntime:
                 if speak_reply and self.settings.data.tts_enabled:
                     audio = await self.voice.synthesize_to_base64(reply)
                     if audio.get("ok"):
+                        self.voice.is_speaking = True
                         await self.broadcast({"type": "tts_audio", "text": reply, **audio})
+                        self._schedule_speaking_watchdog(reply)
                 return {"ok": True, "reply": reply, "wake_only": True}
             if matched and trailing:
                 raw = trailing
+
+        self.active_conv_id = conv_id
 
         user_msg = self.db.add_message(conv_id, "user", raw, {"source": source})
         await self.broadcast({"type": "message", "conversation_id": conv_id, "message": user_msg})
@@ -375,14 +394,32 @@ class IrisRuntime:
             await self.set_state("idle", "Stopped")
             return {"ok": False, "cancelled": True}
 
+    def _schedule_speaking_watchdog(self, text: str) -> None:
+        if self._speaking_timer and not self._speaking_timer.done():
+            self._speaking_timer.cancel()
+        est_s = max(4.0, min(45.0, len(text) / 10.0 + 3.0))
+
+        async def _watchdog() -> None:
+            try:
+                await asyncio.sleep(est_s)
+                if self.voice.is_speaking:
+                    self.voice.mark_speaking_end()
+                if self.state == "speaking":
+                    await self.set_state("idle", "Ready")
+            except asyncio.CancelledError:
+                pass
+
+        self._speaking_timer = asyncio.create_task(_watchdog())
+
     async def _speak_and_broadcast(self, text: str) -> None:
         await self.set_state("speaking", "Speaking...")
         self.voice.is_speaking = True
         audio = await self.voice.synthesize_to_base64(text)
         if audio.get("ok"):
             await self.broadcast({"type": "tts_audio", "text": text, **audio})
+            self._schedule_speaking_watchdog(text)
         else:
-            self.voice.is_speaking = False
+            self.voice.mark_speaking_end()
             await self.set_state("idle", "Ready")
 
     def diagnostics_snapshot(self) -> dict[str, Any]:
@@ -467,6 +504,7 @@ def create_app(runtime: IrisRuntime) -> Starlette:
             },
             "state": runtime.state,
             "status_text": runtime.status_text,
+            "voice_status": runtime.voice.get_status(),
             "settings": runtime.settings.data.to_dict(),
             "models": GEMINI_MODELS,
             "personalities": {k: {"name": v["name"]} for k, v in PERSONALITIES.items()},
@@ -493,18 +531,18 @@ def create_app(runtime: IrisRuntime) -> Starlette:
             set_windows_startup_enabled(updated.start_with_windows, runtime.startup_command)
         if updated.wake_word_enabled != old_wake:
             runtime.permissions.set("background_wake_word", updated.wake_word_enabled)
-            if updated.wake_word_enabled and not updated.mic_muted:
-                runtime.voice.start_mic_monitor()
-                runtime.permissions.mic_active = True
-            else:
-                runtime.voice.stop_mic_monitor()
-                runtime.permissions.mic_active = False
+            st = runtime.voice.set_wake_word_enabled(updated.wake_word_enabled and not updated.mic_muted)
+            runtime.permissions.mic_active = bool(st["mic_running"])
         if updated.mic_muted:
             runtime.voice.stop_mic_monitor()
             runtime.permissions.mic_active = False
+        elif not updated.mic_muted and updated.wake_word_enabled and not runtime.voice.mic_running:
+            st = runtime.voice.set_wake_word_enabled(True)
+            runtime.permissions.mic_active = bool(st["mic_running"])
         runtime.db.log_audit("settings", "update", "ok", ", ".join(sorted(body.keys())[:10]))
         await runtime.broadcast({"type": "settings_updated", "settings": updated.to_dict()})
-        return JSONResponse({"ok": True, "settings": updated.to_dict()})
+        await runtime.broadcast({"type": "voice_status", **runtime.voice.get_status()})
+        return JSONResponse({"ok": True, "settings": updated.to_dict(), "voice_status": runtime.voice.get_status()})
 
     # ------------------------------------------------------------ vault & AI
     async def api_vault_set(request: Request) -> Response:
@@ -625,14 +663,62 @@ def create_app(runtime: IrisRuntime) -> Starlette:
         body = await request.json()
         active = bool(body.get("active", False))
         if active and runtime.permissions.is_granted("microphone") and not runtime.settings.data.mic_muted:
-            started = runtime.voice.start_mic_monitor()
+            started = runtime.voice.start_command_listen(timeout_s=12.0)
             runtime.permissions.mic_active = started
-            await runtime.set_state("listening", "Listening...")
-            return JSONResponse({"ok": started, "mic_active": started})
-        runtime.voice.stop_mic_monitor()
-        runtime.permissions.mic_active = False
+            return JSONResponse({"ok": started, "mic_active": started, "voice_status": runtime.voice.get_status()})
+        runtime.voice.stop_command_listen()
+        runtime.permissions.mic_active = runtime.voice.mic_running
         await runtime.set_state("idle", "Ready")
-        return JSONResponse({"ok": True, "mic_active": False})
+        return JSONResponse({"ok": True, "mic_active": runtime.voice.mic_running, "voice_status": runtime.voice.get_status()})
+
+    async def api_voice_status(request: Request) -> Response:
+        if not _check_auth(request, runtime.session_token):
+            return unauthorized()
+        return JSONResponse({"ok": True, **runtime.voice.get_status()})
+
+    async def api_voice_listen(request: Request) -> Response:
+        if not _check_auth(request, runtime.session_token):
+            return unauthorized()
+        body = await request.json()
+        action = str(body.get("action", "start")).strip().lower()
+        if action == "start":
+            if not runtime.permissions.is_granted("microphone"):
+                return JSONResponse({"ok": False, "error": "Microphone permission is disabled in Privacy settings."}, status_code=403)
+            if runtime.settings.data.mic_muted:
+                return JSONResponse({"ok": False, "error": "Microphone is muted."}, status_code=400)
+            # Interrupt speaking immediately if user starts listening
+            runtime.voice.stop_speaking()
+            await runtime.broadcast({"type": "tts_stop"})
+            ok = runtime.voice.start_command_listen(timeout_s=12.0)
+            runtime.permissions.mic_active = ok
+            return JSONResponse({"ok": ok, "voice_status": runtime.voice.get_status()})
+        if action == "stop":
+            runtime.voice.stop_command_listen()
+            runtime.permissions.mic_active = runtime.voice.mic_running
+            return JSONResponse({"ok": True, "voice_status": runtime.voice.get_status()})
+        if action in ("wake_on", "wake_off"):
+            en = action == "wake_on"
+            runtime.settings.update({"wake_word_enabled": en})
+            runtime.permissions.set("background_wake_word", en)
+            st = runtime.voice.set_wake_word_enabled(en and not runtime.settings.data.mic_muted)
+            runtime.permissions.mic_active = bool(st["mic_running"])
+            await runtime.broadcast({"type": "settings_updated", "settings": runtime.settings.data.to_dict()})
+            return JSONResponse({"ok": True, "voice_status": st})
+        return JSONResponse({"ok": False, "error": f"Unknown action '{action}'"}, status_code=400)
+
+    async def api_voice_models(request: Request) -> Response:
+        if not _check_auth(request, runtime.session_token):
+            return unauthorized()
+        return JSONResponse({"ok": True, "models": runtime.voice.stt.model_status()})
+
+    async def api_voice_model_download(request: Request) -> Response:
+        if not _check_auth(request, runtime.session_token):
+            return unauthorized()
+        body = await request.json()
+        key = str(body.get("key", "")).strip().lower()
+        res = await asyncio.to_thread(runtime.voice.stt.download_model, key)
+        await runtime.broadcast({"type": "voice_status", **runtime.voice.get_status()})
+        return JSONResponse({**res, "models": runtime.voice.stt.model_status()})
 
     # ------------------------------------------------------------ automation
     async def api_apps_list(request: Request) -> Response:
@@ -832,6 +918,7 @@ def create_app(runtime: IrisRuntime) -> Starlette:
             "status_text": runtime.status_text,
             "timestamp": time.time(),
         }))
+        await websocket.send_text(json.dumps({"type": "voice_status", **runtime.voice.get_status()}))
         try:
             while True:
                 raw = await websocket.receive_text()
@@ -843,7 +930,7 @@ def create_app(runtime: IrisRuntime) -> Starlette:
                 if mtype == "ping":
                     await websocket.send_text(json.dumps({"type": "pong", "ts": time.time()}))
                 elif mtype == "tts_finished":
-                    runtime.voice.is_speaking = False
+                    runtime.voice.mark_speaking_end()
                     if runtime.state == "speaking":
                         await runtime.set_state("idle", "Ready")
                 elif mtype == "client_state":
@@ -900,6 +987,10 @@ def create_app(runtime: IrisRuntime) -> Starlette:
         Route("/api/conversations/{conv_id}", api_conversation_delete, methods=["DELETE"]),
         Route("/api/chat", api_chat_send, methods=["POST"]),
         Route("/api/audio/devices", api_audio_devices, methods=["GET"]),
+        Route("/api/voice/status", api_voice_status, methods=["GET"]),
+        Route("/api/voice/listen", api_voice_listen, methods=["POST"]),
+        Route("/api/voice/models", api_voice_models, methods=["GET"]),
+        Route("/api/voice/models/download", api_voice_model_download, methods=["POST"]),
         Route("/api/tts/speak", api_tts_speak, methods=["POST"]),
         Route("/api/tts/stop", api_tts_stop, methods=["POST"]),
         Route("/api/mic", api_mic_toggle, methods=["POST"]),
