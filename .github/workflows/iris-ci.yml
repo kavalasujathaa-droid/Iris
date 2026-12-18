@@ -1,0 +1,52 @@
+name: IRIS CI
+
+on:
+  push:
+    branches: [main, iris-dev]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  python-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,voice,desktop]"
+      - name: Secret pattern scan
+        shell: pwsh
+        run: |
+          $hits = git grep -nE "(AIza[0-9A-Za-z_-]{30,}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,})" -- src/iris scripts/ README.md docs/ || $null
+          if ($hits) {
+            Write-Error "Potential secret detected:`n$hits"
+            exit 1
+          }
+          Write-Host "Secret scan passed."
+      - name: Run IRIS & core upstream tests
+        run: >
+          python -m pytest
+          tests/test_iris.py
+          tests/test_gemini_providers.py
+          tests/test_gemini_thinking_budget.py
+          tests/test_mcp_tool_errors.py
+          tests/test_redact.py
+          tests/test_privacy.py
+          tests/test_windows_policy.py
+          tests/test_windows_input.py
+          -v
+
+  rust-windows-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check & test Windows Rust client library
+        run: cargo test --manifest-path clients/Cargo.toml --locked -p freefall-windows --lib
